@@ -1,0 +1,132 @@
+name: build
+
+# Build the static libraries for all platforms and upload them as artifacts
+# (lib-linux, lib-android, lib-apple, lib-windows). Each artifact holds the
+# contents of bls/lib/, so merging all of them gives the whole bls/lib/.
+# This workflow does not push anything. It is called from main.yml on every
+# push and from release.yml, which commits the artifacts to the release branch.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # For Linux build we use an Ubuntu version that's as old as possible so that
+    # the generated artifacts are compatible with not-so-recent systems
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build linux (amd64/arm64)
+        run: |
+          sudo apt update
+          # gcc-multilib conflicts with the cross compiler packages
+          sudo apt install -y nasm g++-aarch64-linux-gnu
+
+          make clean
+          #make CXX=clang++ # avoid crashes on non-AVX CPUs
+          make
+          # test the library to be released
+          go test ./bls
+          make clean
+          make aarch64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-linux
+          path: bls/lib/
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # ndk-build is enough to build the static libraries (Android SDK is not necessary)
+      - uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r21d
+
+      - name: Build android
+        run: |
+          make clean
+          make android
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-android
+          path: bls/lib/
+          if-no-files-found: error
+          retention-days: 7
+
+  apple:
+    runs-on: macos-15 # macos-13 (Intel) was retired on 2025-12-04; both x86_64 and arm64 are cross-built with clang -target
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build darwin
+        run: |
+          brew install nasm
+
+          make clean
+          make ARCH=x86_64
+          make clean
+          make ARCH=arm64
+
+      - name: Build ios
+        run: |
+          make clean
+          make ios
+          make ios_simulator
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-apple
+          path: bls/lib/
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          update: true
+          msystem: MINGW64
+          install: base-devel git gcc make python3 nasm # mingw-w64-x86_64-clang
+
+      - name: Build windows
+        # shell: msys2 {0}
+        run: |
+          gcc --version
+          python3 --version
+
+          make clean
+          # make -j # ar gives an error for some reason, so use the followings:
+
+          md "./bls/lib/windows/amd64"
+
+          make -C ./src/bls -f Makefile.onelib LIB_DIR=./ ETH_CFLAGS=-DBLS_ETH
+          cp ./src/bls/libbls384_256.a ./bls/lib/windows/amd64/libbls384_256.a
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-windows
+          path: bls/lib/
+          if-no-files-found: error
+          retention-days: 7

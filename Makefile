@@ -11,7 +11,7 @@ ios_simulator:
 	$(MAKE) -f $(BLS_DIR)/Makefile.onelib BLS_DIR=$(BLS_DIR) MCL_DIR=$(MCL_DIR) OUT_DIR=$(shell pwd) ETH_CFLAGS=$(ETH_CFLAGS) ios_simulator
 
 aarch64: # for cross compile on x64-linux
-	$(MAKE) -f $(BLS_DIR)/Makefile.onelib BLS_DIR=$(BLS_DIR) MCL_DIR=$(MCL_DIR) OUT_DIR=$(shell pwd) ETH_CFLAGS=$(ETH_CFLAGS) build_aarch64 CXX=clang++
+	$(MAKE) -f $(BLS_DIR)/Makefile.onelib BLS_DIR=$(BLS_DIR) MCL_DIR=$(MCL_DIR) OUT_DIR=$(shell pwd) ETH_CFLAGS=$(ETH_CFLAGS) ARCH=aarch64 CLANG_TARGET=aarch64-linux-gnu CXX=clang++
 riscv64: # for cross compile on x64-linux
 	$(MAKE) -f $(BLS_DIR)/Makefile.onelib BLS_DIR=$(BLS_DIR) MCL_DIR=$(MCL_DIR) OUT_DIR=$(shell pwd) ETH_CFLAGS=$(ETH_CFLAGS) build_riscv64 CXX=clang++
 
@@ -35,6 +35,6 @@ update_patch:
 clean:
 	$(MAKE) -C $(MCL_DIR) clean
 	$(MAKE) -C $(BLS_DIR) clean
-	$(RM) -rf obj/*.o android/obj/* bls/lib/android/*
+	$(RM) -rf obj/*.o obj/mcl-* obj/ios-* obj/iossimulator-* ios iossimulator android/obj/* bls/lib/android/*
 
-.PHONY: android ios each_ios clean
+.PHONY: all android ios ios_simulator aarch64 riscv64 update update_patch clean

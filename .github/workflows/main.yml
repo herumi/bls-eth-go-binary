@@ -51,6 +51,10 @@ jobs:
         make
         go test -v ./bls
 
+  # build the libraries for all platforms in the same way as the release
+  build:
+    uses: ./.github/workflows/build.yml
+
 # For some reason, the ar command fails, so disable this action
 #  Run-on-windows:
 #    name: Run on windows

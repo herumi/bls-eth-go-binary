@@ -1,5 +1,8 @@
 name: Release
 
+# Build the libraries of the commit this workflow is run on (build.yml), then
+# merge the commit into the release branch, commit the libraries and tag it.
+# Nothing is pushed if a build fails.
 
 permissions:
   contents: write
@@ -18,244 +21,50 @@ on:
 
 
 jobs:
-  create-branch:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Create branch
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
-        run: |
-          git pull
-          git checkout release 2>/dev/null || git checkout -b release
-          rm -rf ./src/bls && mkdir -p ./src/bls
-          git merge origin/master -q -m "chore(git): merged latest master"
-          git submodule update --init --recursive
-
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git push --set-upstream origin release
-  build-linux:
-    # For Linux build we use an Ubuntu version that's as old as possible so that
-    # the generated artifacts are compatible with not-so-recent systems
-    runs-on: ubuntu-24.04
-    needs: create-branch
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - uses: android-actions/setup-android@v4
-
-      - name: Install Android Platform
-        run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-29"
-          sdkmanager "build-tools;29.0.2"
-
-      - uses: nttld/setup-ndk@v1
-        id: setup-ndk
-        with:
-          ndk-version: r21d
-
-      - name: Build linux
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
-        run: |
-          git pull && git checkout release
-          git submodule update --init --recursive
-
-          sudo apt update
-          sudo apt install nasm
-
-          [ -d ./bls/lib/linux/ ] && rm -rf ./bls/lib/linux/
-          make clean
-
-          mkdir -p ./bls/lib/linux/
-
-          #make CXX=clang++ # avoid crashes on non-AVX CPUs
-          make
-          make clean
-          # build linux/arm64
-          sudo apt-get install gcc-multilib
-          make aarch64
-
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-
-          git add ./bls/lib/linux -f
-
-          changes=$(git diff --staged --numstat | wc -l)
-          if [[ $changes -gt 0 ]]
-          then
-            git commit -m "fix(release): added libs for linux(amd64/arm64)"
-            git push
-          fi
-
-      - name: Build android
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
-        run: |
-          git pull && git checkout release
-
-          [ -d ./bls/lib/android/ ] && rm -rf ./bls/lib/android/
-          make clean
-
-          mkdir -p ./bls/lib/android/
-
-          make android
-
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-
-          git add ./bls/lib/android/ -f
-
-          changes=$(git diff --staged --numstat | wc -l)
-          if [[ $changes -gt 0 ]]
-          then
-            git commit -m "fix(release): added libs for android"
-            git push
-          fi
-  build-macos:
-    runs-on: macos-15 # macos-13 (Intel) was retired on 2025-12-04; both x86_64 and arm64 are cross-built with clang -target
-    needs: build-linux
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Build darwin
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
-        run: |
-          git pull && git checkout release
-          git submodule update --init --recursive
-
-          brew install nasm
-
-          [ -d ./bls/lib/darwin/ ] && rm -rf ./bls/lib/darwin/
-          make clean
-
-          mkdir -p ./bls/lib/darwin/
-
-          make ARCH=x86_64
-          make clean
-          make ARCH=arm64
-
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-
-          git add ./bls/lib/darwin/ -f
-
-          changes=$(git diff --staged --numstat | wc -l)
-          if [[ $changes -gt 0 ]]
-          then
-            git commit -m "fix(release): added libs for darwin"
-            git push
-          fi
-
-      - name: Build ios
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
-        run: |
-          git pull && git checkout release
-          git submodule update --init --recursive
-
-          [ -d ./bls/lib/ios ] && rm -rf ./bls/lib/ios
-          [ -d ./bls/lib/iossimulator ] && rm -rf ./bls/lib/iossimulator
-          make clean
-
-          mkdir -p ./bls/lib/ios
-          mkdir -p ./bls/lib/iossimulator
-
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-
-          make ios
-          make ios_simulator
-
-          git add ./bls/lib/ios -f
-          git add ./bls/lib/iossimulator -f
-
-          changes=$(git diff --staged --numstat | wc -l)
-          if [[ $changes -gt 0 ]]
-          then
-            git commit -m "fix(release): added libs for ios/ios simulator"
-            git push
-          fi
-
-  build-windows:
-    runs-on: windows-latest
-    needs: build-macos
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install MSYS2
-        uses: msys2/setup-msys2@v2
-        with:
-          update: true
-          msystem: MINGW64
-          install: base-devel git gcc make python3 nasm # mingw-w64-x86_64-clang
-
-      - name: Build windows
-        # shell: msys2 {0}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
-        run: |
-          git pull && git checkout release
-          git submodule update --init --recursive
-
-          gcc --version
-          python3 --version
-
-          git checkout .
-          if (Test-Path "./bls/lib/windows/amd64") {
-            Remove-Item "./bls/lib/windows/amd64" -Recurse -Force
-          }
-          make clean
-          # make -j # ar gives an error for some reason, so use the followings:
-
-          md "./bls/lib/windows/amd64"
-
-          make -C ./src/bls -f Makefile.onelib LIB_DIR=./ ETH_CFLAGS=-DBLS_ETH
-          cp ./src/bls/libbls384_256.a ./bls/lib/windows/amd64/libbls384_256.a
-
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-          git add ./bls/lib/windows -f && git commit -m "fix(release): added libs for windows"  && git push
-
+  build:
+    uses: ./.github/workflows/build.yml
 
   create-release:
     runs-on: ubuntu-latest
-    needs: build-windows
+    needs: build
+    # release only from master (a run on another branch only builds)
+    if: github.ref == 'refs/heads/master'
     steps:
-      - name: Checkout code
+      - name: Checkout release branch
         uses: actions/checkout@v7
-      - name: Set hash
-        id: set-hash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # This token is provided by Actions, you do not need to create your own token
-        run: |
-          git pull && git checkout release
-          git submodule update --init --recursive
-          git branch -av
-          git rev-parse HEAD
-          echo "hash=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+        with:
+          ref: release
+          fetch-depth: 0
 
-      - name: show
+      - name: Merge the built commit
         run: |
-         echo "hash" "${{ env.hash }}"
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git merge "${{ github.sha }}" -q -m "chore(git): merged latest master"
+          # remove all the old libraries
+          rm -rf ./bls/lib
+
+      - name: Download libs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: lib-*
+          path: bls/lib
+          merge-multiple: true
+
+      - name: Commit libs
+        run: |
+          find ./bls/lib -type f | sort
+          git add ./bls/lib -f
+          changes=$(git diff --staged --numstat | wc -l)
+          if [[ $changes -gt 0 ]]
+          then
+            git commit -m "fix(release): added libs"
+          fi
+          git push origin release
+          git rev-parse HEAD
 
       - name: Create Release
-        id: create_release
-        run: gh release create "${{ github.event.inputs.version }}" -t "${{ github.event.inputs.version }}" --target "release" --latest
+        run: gh release create "$VERSION" -t "$VERSION" --target "release" --latest
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          VERSION: "${{ github.event.inputs.version }}"
