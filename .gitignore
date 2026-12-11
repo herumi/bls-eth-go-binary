@@ -1,2 +1,7 @@
 obj/*.o
 CVS
+ios
+iossimulator
+obj/mcl-*/
+obj/ios-*/
+obj/iossimulator-*/
